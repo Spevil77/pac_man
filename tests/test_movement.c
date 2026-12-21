@@ -5,7 +5,7 @@
 int main(void)
 {
     Maze loaded = {0};
-    assert(maze_load_from_file(&loaded, "../assets/maze.txt"));
+    assert(maze_load_from_file(&loaded, "assets/maze.txt"));
     assert(loaded.has_pellet[tile_index(&loaded, 6, 11)] == 1);
     assert(loaded.has_pellet[tile_index(&loaded, 7, 11)] == 0);
     assert(loaded.has_pellet[loaded.pac_spawn] == 0);

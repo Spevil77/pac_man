@@ -16,7 +16,7 @@ static int almost_equal(float a, float b) { return fabsf(a - b) < 1e-3f; }
 int main(void)
 {
     Maze maze = {0};
-    maze_load_from_file(&maze, "pacman-adversarial\\assets\\maze.txt"); /* small fixed layout */
+    if (!maze_load_from_file(&maze, "assets/maze.txt")) return 1;
 
     DistanceMatrix dm = {0};
     bfs_build_distance_matrix(&maze, &dm);
