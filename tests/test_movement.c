@@ -68,6 +68,7 @@ int main(void)
     SearchStats stats = {0};
     EvalWeights weights = {0};
     DistanceMatrix distances = {0};
+    assert(bfs_build_distance_matrix(&maze, &distances));
     Direction ghost_move = DIR_NONE;
     st.pac_pos = 0;
     minimax_decide_for_agent(st, &maze, &distances, &weights, 1, 1,
@@ -84,5 +85,6 @@ int main(void)
     assert(st.pac_pos == 3);
     assert(st.pellets[3] == 0);
     assert(st.score == 1);
+    bfs_free_distance_matrix(&distances);
     return 0;
 }

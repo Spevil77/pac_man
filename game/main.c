@@ -49,6 +49,7 @@ int main(int argc, char *argv[])
     ghost_stats.use_alpha_beta = 1;
 
     int quit = 0;
+    int print_tree_this_tick = 1;
     PacTurnBuffer pac_turn = {0};
     Uint32 last_tick = SDL_GetTicks();
 
@@ -80,15 +81,18 @@ int main(int argc, char *argv[])
                 apply_move(&maze, &st, 0, pac_dir);
             }
 
-            /* Each ghost gets its own minimax root call this tick, agent index
-             * fixed to that ghost's slot -- NOT a single joint search. */
+            if (print_tree_this_tick)
+                printf("Minimax search trees for first game tick (depth 1):\n");
             for (int g = 1; g <= st.n_ghosts; g++)
             {
                 Direction ghost_dir = DIR_NONE;
+                ghost_stats.print_tree = print_tree_this_tick;
                 minimax_decide_for_agent(st, &maze, &dm, &weights, g,
-                                         cfg.minimax_depth, &ghost_stats, &ghost_dir);
+                                         print_tree_this_tick ? 1 : cfg.minimax_depth,
+                                         &ghost_stats, &ghost_dir);
                 apply_move(&maze, &st, g, ghost_dir);
             }
+            print_tree_this_tick = 0;
         }
 
         render_frame(ctx, &maze, &st);

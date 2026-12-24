@@ -9,6 +9,7 @@
 typedef struct {
     uint32_t nodes_expanded;   /* reset before each top-level call; Phase 4 step 4 */
     int      use_alpha_beta;   /* 0 = plain minimax, 1 = alpha-beta + move ordering */
+    int      print_tree;       /* print the current search as an ASCII tree */
 } SearchStats;
 
 /* Returns the evaluation of the best move for `agent` at the root, and
