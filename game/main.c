@@ -6,6 +6,7 @@
 #include "../core/minimax.h"
 #include "../render/render.h"
 #include "../render/input.h"
+#include "../core/game_rules.h"
 #include <stdio.h>
 #include <string.h>
 #include <SDL2/SDL.h>
@@ -16,9 +17,20 @@
 #define LOGIC_TICK_MS 200
 #define PAC_TURN_BUFFER_MS (2 * LOGIC_TICK_MS)
 
+static void reset_game(State *st, const Maze *maze)
+{
+    memset(st, 0, sizeof *st);
+    st->pac_pos = maze->pac_spawn;
+    st->n_ghosts = maze->n_ghost_spawns;
+    memcpy(st->ghost_pos, maze->ghost_spawn,
+           st->n_ghosts * sizeof st->ghost_pos[0]);
+    for (uint16_t tile = 0; tile < maze->n_tiles; tile++)
+        st->pellets[tile] = maze->has_pellet[tile];
+}
+
 int main(int argc, char *argv[])
 {
-    PacControlConfig cfg = {.mode = CONTROL_HUMAN, .minimax_depth = 2, .human_input = DIR_NONE};
+    PacControlConfig cfg = {.mode = CONTROL_GREEDY, .minimax_depth = 2, .human_input = DIR_NONE};
     if (argc > 1 && strcmp(argv[1], "minimax") == 0)
         cfg.mode = CONTROL_MINIMAX;
     if (argc > 2)
@@ -34,21 +46,21 @@ int main(int argc, char *argv[])
     EvalWeights weights = eval_default_weights();
 
     State st = {0};
-    st.pac_pos = maze.pac_spawn;
-    st.n_ghosts = maze.n_ghost_spawns;
-    memcpy(st.ghost_pos, maze.ghost_spawn,
-           st.n_ghosts * sizeof st.ghost_pos[0]);
-    for (uint16_t tile = 0; tile < maze.n_tiles; tile++)
-    {
-        st.pellets[tile] = maze.has_pellet[tile];
-    }
+    reset_game(&st, &maze);
 
     RenderContext *ctx = render_init(&maze, 32);
+    if (!ctx)
+    {
+        bfs_free_distance_matrix(&dm);
+        maze_free(&maze);
+        return 1;
+    }
 
     SearchStats ghost_stats = {0};
     ghost_stats.use_alpha_beta = 1;
 
     int quit = 0;
+    int game_over = 0;
     int print_tree_this_tick = 1;
     PacTurnBuffer pac_turn = {0};
     Uint32 last_tick = SDL_GetTicks();
@@ -56,16 +68,32 @@ int main(int argc, char *argv[])
     while (!quit)
     {
         Direction new_input;
-        quit = poll_input(&new_input);
-        if (cfg.mode == CONTROL_HUMAN && new_input != DIR_NONE)
+        int key_pressed = 0;
+        quit = poll_input(&new_input, &key_pressed);
+        if (quit)
+            break;
+
+        if (game_over)
+        {
+            if (key_pressed)
+            {
+                reset_game(&st, &maze);
+                memset(&pac_turn, 0, sizeof pac_turn);
+                cfg.human_input = DIR_NONE;
+                game_over = 0;
+                last_tick = SDL_GetTicks();
+            }
+        }
+        else if (cfg.mode == CONTROL_HUMAN && new_input != DIR_NONE)
         {
             cfg.human_input = new_input;
             pac_turn_buffer_input(&pac_turn, &maze, &st, cfg.human_input, SDL_GetTicks());
         }
 
-        if (SDL_GetTicks() - last_tick >= LOGIC_TICK_MS)
+        if (!game_over && SDL_GetTicks() - last_tick >= LOGIC_TICK_MS)
         {
             last_tick = SDL_GetTicks();
+            State before = st;
 
             if (cfg.mode == CONTROL_HUMAN)
             {
@@ -81,21 +109,35 @@ int main(int argc, char *argv[])
                 apply_move(&maze, &st, 0, pac_dir);
             }
 
-            if (print_tree_this_tick)
-                printf("Minimax search trees for first game tick (depth 1):\n");
-            for (int g = 1; g <= st.n_ghosts; g++)
+            if (check_win(&st, &maze))
             {
-                Direction ghost_dir = DIR_NONE;
-                ghost_stats.print_tree = print_tree_this_tick;
-                minimax_decide_for_agent(st, &maze, &dm, &weights, g,
-                                         print_tree_this_tick ? 1 : cfg.minimax_depth,
-                                         &ghost_stats, &ghost_dir);
-                apply_move(&maze, &st, g, ghost_dir);
+                quit = 1;
+            }
+            else
+            {
+                if (print_tree_this_tick)
+                    printf("Minimax search trees for first game tick (depth 1):\n");
+                for (int g = 1; g <= st.n_ghosts; g++)
+                {
+                    Direction ghost_dir = DIR_NONE;
+                    ghost_stats.print_tree = print_tree_this_tick;
+                    minimax_decide_for_agent(st, &maze, &dm, &weights, g,
+                                             print_tree_this_tick ? 1 : cfg.minimax_depth,
+                                             &ghost_stats, &ghost_dir);
+                    apply_move(&maze, &st, g, ghost_dir);
+                }
+                if (check_lose(&st, &before))
+                    game_over = 1;
             }
             print_tree_this_tick = 0;
         }
 
-        render_frame(ctx, &maze, &st);
+        if (quit)
+            break;
+        if (game_over)
+            render_game_over(ctx);
+        else
+            render_frame(ctx, &maze, &st);
         SDL_Delay(16);
     }
 

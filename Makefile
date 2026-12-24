@@ -3,7 +3,7 @@ CFLAGS  = -O2 -Wall -Wextra -std=c11
 SDLFLAGS = $(shell sdl2-config --cflags --libs 2>/dev/null)
 
 BUILD = build
-CORE_SRC = core/maze.c core/bfs.c core/eval.c core/minimax.c core/pac_control.c
+CORE_SRC = core/maze.c core/bfs.c core/eval.c core/minimax.c core/pac_control.c core/GameRules.c
 
 .PHONY: all game sim test clean
 

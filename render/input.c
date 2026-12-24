@@ -1,12 +1,14 @@
 #include "input.h"
 #include <SDL2/SDL.h>
 
-int poll_input(Direction *out_dir) {
+int poll_input(Direction *out_dir, int *key_pressed) {
     *out_dir = DIR_NONE;
+    *key_pressed = 0;
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) return 1;
         if (e.type == SDL_KEYDOWN) {
+            *key_pressed = 1;
             if (e.key.repeat) continue;
             switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: return 1;

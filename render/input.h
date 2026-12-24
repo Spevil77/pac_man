@@ -4,8 +4,7 @@
 #include "../core/state.h"
 
 /* Polls pending SDL events. Sets *out_dir to the newly pressed arrow direction,
- * or DIR_NONE if no new arrow key was pressed. Returns 1 if the user requested
- * quit (SDL_QUIT or Escape), otherwise 0. */
-int poll_input(Direction *out_dir);
+ * *key_pressed if any key was pressed, and returns 1 if the user requested quit. */
+int poll_input(Direction *out_dir, int *key_pressed);
 
 #endif /* INPUT_H */

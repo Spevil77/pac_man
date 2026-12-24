@@ -1,3 +1,4 @@
+
 #include "pac_control.h"
 #include "minimax.h"
 
@@ -41,12 +42,32 @@ Direction pac_turn_buffer_update(PacTurnBuffer *buffer, const Maze *maze,
     return buffer->direction;
 }
 
+
 static Direction greedy_move(const State *st, const Maze *maze, const DistanceMatrix *dm) {
-    (void)st; (void)maze; (void)dm;
-    /* TODO: among legal_moves(maze, st, 0, ...), pick the one minimizing
-     * BFS distance to the nearest pellet. Deterministic tie-break: lowest
-     * Direction enum value wins, same rule as minimax. */
-    return DIR_NONE;
+    Direction moves[4];
+    int n = legal_moves(maze, st, 0, moves);
+    if (n == 0 || !dm || !dm->dist) return DIR_NONE;
+
+    Direction best_move = DIR_NONE;
+    uint32_t best_dist = UINT32_MAX;
+
+    for (int i = 0; i < n; i++) {
+        State succ = *st;
+        apply_move(maze, &succ, 0, moves[i]);
+
+        uint32_t nearest = UINT16_MAX;
+        for (uint16_t tile = 0; tile < maze->n_tiles; tile++) {
+            if (!st->pellets[tile]) continue;
+            uint16_t d = bfs_distance(dm, succ.pac_pos, tile);
+            if (d < nearest) nearest = d;
+        }
+
+        if (nearest < best_dist || (nearest == best_dist && moves[i] < best_move)) {
+            best_dist = nearest;
+            best_move = moves[i];
+        }
+    }
+    return best_move;
 }
 
 Direction get_pac_move(const State *st, const Maze *maze, const DistanceMatrix *dm,
