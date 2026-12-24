@@ -65,6 +65,19 @@ int main(void)
     walls[5] = 0;
     walls[3] = 0;
 
+    State overlap = {0};
+    overlap.n_ghosts = 2;
+    overlap.ghost_pos[0] = 3;
+    overlap.ghost_pos[1] = 5;
+    apply_move(&maze, &overlap, 1, DIR_RIGHT);
+    assert(overlap.ghost_pos[0] == 4);
+    apply_move(&maze, &overlap, 2, DIR_LEFT);
+    assert(overlap.ghost_pos[1] == 5);
+    apply_move(&maze, &overlap, 1, DIR_DOWN);
+    assert(overlap.ghost_pos[0] == 7);
+    apply_move(&maze, &overlap, 2, DIR_LEFT);
+    assert(overlap.ghost_pos[1] == 4);
+
     SearchStats stats = {0};
     EvalWeights weights = {0};
     DistanceMatrix distances = {0};

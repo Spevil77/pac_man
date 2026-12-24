@@ -327,23 +327,35 @@ void apply_move(const Maze *maze, State *st, int agent, Direction dir)
         last_dir = &st->ghost_dir[agent - 1];
     }
 
+    uint16_t destination = *position;
     switch (dir)
     {
     case DIR_UP:
-        *position = (uint16_t)(*position - maze->width);
+        destination = (uint16_t)(destination - maze->width);
         break;
     case DIR_DOWN:
-        *position = (uint16_t)(*position + maze->width);
+        destination = (uint16_t)(destination + maze->width);
         break;
     case DIR_LEFT:
-        (*position)--;
+        destination--;
         break;
     case DIR_RIGHT:
-        (*position)++;
+        destination++;
         break;
     default:
         return;
     }
+
+    if (agent != 0)
+    {
+        for (int i = 0; i < st->n_ghosts; i++)
+        {
+            if (i != agent - 1 && st->ghost_pos[i] == destination)
+                return;
+        }
+    }
+
+    *position = destination;
     *last_dir = (uint8_t)dir;
 
     if (agent == 0 && *position < maze->n_tiles && *position < MAX_MAZE_TILES)

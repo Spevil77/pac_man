@@ -29,8 +29,9 @@ void maze_free(Maze *maze);
  * Returns the count written. */
 int legal_moves(const Maze *maze, const State *st, int agent, Direction out_moves[4]);
 
-/* Applies `dir` to agent's position in `st` if it is legal. Also updates
- * pellets/score if agent == 0 and the destination tile has a pellet. */
+/* Applies `dir` if legal. Ghosts cannot move onto another ghost's tile;
+ * lower-index ghosts are applied first and have priority. Also updates
+ * pellets/score if Pac-Man enters a pellet tile. */
 void apply_move(const Maze *maze, State *st, int agent, Direction dir);
 
 /* Tile index <-> (x, y) helpers, used by bfs.c and eval.c */

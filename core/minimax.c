@@ -1,4 +1,9 @@
 #include "minimax.h"
+#include "eval.h"
+#include "maze.h"
+#include "state.h"
+#include "bfs.h"
+#include "game_rules.h"
 #include <float.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -50,6 +55,7 @@ static float minimax_impl(State st, const Maze *maze, const DistanceMatrix *dm,
 {
     stats->nodes_expanded++;
 
+    check_lose(&st, &st); /* mark pac_dead if a ghost is on the same tile */
     if (depth == 0 || st.pac_dead)
     {
         float value = evaluate(&st, maze, dm, weights);
@@ -88,6 +94,7 @@ static float minimax_impl(State st, const Maze *maze, const DistanceMatrix *dm,
         {
             State succ = st;
             apply_move(maze, &succ, agent, moves[i]);
+            check_lose(&succ, &st); /* mark pac_dead if a ghost is on the same tile */
             float value = minimax_impl(succ, maze, dm, weights, next_agent,
                                        next_depth, alpha, beta, stats, NULL,
                                        level + 1, moves[i]);
@@ -115,6 +122,7 @@ static float minimax_impl(State st, const Maze *maze, const DistanceMatrix *dm,
         {
             State succ = st;
             apply_move(maze, &succ, agent, moves[i]);
+            check_lose(&succ, &st); /* mark pac_dead if a ghost is on the same tile */
             float value = minimax_impl(succ, maze, dm, weights, next_agent,
                                        next_depth, alpha, beta, stats, NULL,
                                        level + 1, moves[i]);

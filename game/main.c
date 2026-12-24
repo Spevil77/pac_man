@@ -16,6 +16,7 @@
  * logic step every LOGIC_TICK_MS and renders every frame in between. */
 #define LOGIC_TICK_MS 200
 #define PAC_TURN_BUFFER_MS (2 * LOGIC_TICK_MS)
+#define GHOST_START_DELAY_MS 5000u
 
 static void reset_game(State *st, const Maze *maze)
 {
@@ -30,7 +31,7 @@ static void reset_game(State *st, const Maze *maze)
 
 int main(int argc, char *argv[])
 {
-    PacControlConfig cfg = {.mode = CONTROL_GREEDY, .minimax_depth = 2, .human_input = DIR_NONE};
+    PacControlConfig cfg = {.mode = CONTROL_HUMAN, .minimax_depth = 2, .human_input = DIR_NONE};
     if (argc > 1 && strcmp(argv[1], "minimax") == 0)
         cfg.mode = CONTROL_MINIMAX;
     if (argc > 2)
@@ -64,6 +65,7 @@ int main(int argc, char *argv[])
     int print_tree_this_tick = 1;
     PacTurnBuffer pac_turn = {0};
     Uint32 last_tick = SDL_GetTicks();
+    Uint32 game_started_at = last_tick;
 
     while (!quit)
     {
@@ -82,6 +84,7 @@ int main(int argc, char *argv[])
                 cfg.human_input = DIR_NONE;
                 game_over = 0;
                 last_tick = SDL_GetTicks();
+                game_started_at = last_tick;
             }
         }
         else if (cfg.mode == CONTROL_HUMAN && new_input != DIR_NONE)
@@ -109,11 +112,15 @@ int main(int argc, char *argv[])
                 apply_move(&maze, &st, 0, pac_dir);
             }
 
-            if (check_win(&st, &maze))
+            if (check_lose(&st, &before))
+            {
+                game_over = 1;
+            }
+            else if (check_win(&st, &maze))
             {
                 quit = 1;
             }
-            else
+            else if ((Uint32)(last_tick - game_started_at) >= GHOST_START_DELAY_MS)
             {
                 if (print_tree_this_tick)
                     printf("Minimax search trees for first game tick (depth 1):\n");
@@ -128,8 +135,8 @@ int main(int argc, char *argv[])
                 }
                 if (check_lose(&st, &before))
                     game_over = 1;
+                print_tree_this_tick = 0;
             }
-            print_tree_this_tick = 0;
         }
 
         if (quit)

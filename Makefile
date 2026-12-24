@@ -21,11 +21,12 @@ $(BUILD)/sim: sim/sim_main.c $(CORE_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 # Regression tests -- also no SDL.
-test: $(BUILD)/test $(BUILD)/test_movement $(BUILD)/test_turn_buffer $(BUILD)/test_bfs
+test: $(BUILD)/test $(BUILD)/test_movement $(BUILD)/test_turn_buffer $(BUILD)/test_bfs $(BUILD)/test_eval
 	./$(BUILD)/test
 	./$(BUILD)/test_movement
 	./$(BUILD)/test_turn_buffer
 	./$(BUILD)/test_bfs
+	./$(BUILD)/test_eval
 $(BUILD)/test: tests/test_minimax.c $(CORE_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 $(BUILD)/test_movement: tests/test_movement.c $(CORE_SRC) | $(BUILD)
@@ -33,6 +34,8 @@ $(BUILD)/test_movement: tests/test_movement.c $(CORE_SRC) | $(BUILD)
 $(BUILD)/test_turn_buffer: tests/test_turn_buffer.c $(CORE_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 $(BUILD)/test_bfs: tests/test_bfs.c $(CORE_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) $^ -o $@ -lm
+$(BUILD)/test_eval: tests/test_eval.c $(CORE_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 $(BUILD):
