@@ -1,4 +1,6 @@
 #include "maze.h"
+#include "bfs.h"
+#include "game_rules.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -89,7 +91,7 @@ int maze_load_from_file(Maze *maze, const char *path)
         for (size_t x = 0; x < line_length; x++)
         {
             char cell = line[x];
-            if (cell != '#' && cell != '.' && cell != ' ' &&
+            if (cell != '#' && cell != '.' && cell != 'O' && cell != ' ' &&
                 cell != 'p' && cell != 'g')
             {
                 fprintf(stderr, "%s:%zu: invalid maze character 0x%02X\n",
@@ -167,11 +169,20 @@ int maze_load_from_file(Maze *maze, const char *path)
         perror("maze_load_from_file: malloc");
         return 0;
     }
+    int *has_power = malloc(n_tiles * sizeof *has_power);
+    if (!has_power)
+    {
+        free(has_pellet);
+        free(is_wall);
+        perror("maze_load_from_file: malloc");
+        return 0;
+    }
 
     for (size_t tile = 0; tile < n_tiles; tile++)
     {
         is_wall[tile] = cells[tile] == '#';
         has_pellet[tile] = cells[tile] == '.';
+        has_power[tile] = cells[tile] == 'O';
     }
 
     maze_free(maze);
@@ -183,6 +194,7 @@ int maze_load_from_file(Maze *maze, const char *path)
     maze->n_ghost_spawns = n_ghost_spawns;
     maze->is_wall = is_wall;
     maze->has_pellet = has_pellet;
+    maze->has_power = has_power;
     return 1;
 }
 
@@ -197,6 +209,11 @@ void maze_free(Maze *maze)
     {
         free(maze->has_pellet);
         maze->has_pellet = NULL;
+    }
+    if (maze->has_power)
+    {
+        free(maze->has_power);
+        maze->has_power = NULL;
     }
     maze->width = 0;
     maze->height = 0;
@@ -215,6 +232,57 @@ void tile_xy(const Maze *maze, uint16_t tile, uint8_t *x, uint8_t *y)
 {
     *x = (uint8_t)(tile % maze->width);
     *y = (uint8_t)(tile / maze->width);
+}
+
+static Direction reverse_direction(Direction direction)
+{
+    switch (direction)
+    {
+    case DIR_UP:
+        return DIR_DOWN;
+    case DIR_DOWN:
+        return DIR_UP;
+    case DIR_LEFT:
+        return DIR_RIGHT;
+    case DIR_RIGHT:
+        return DIR_LEFT;
+    case DIR_NONE:
+    default:
+        return DIR_NONE;
+    }
+}
+
+static int move_destination(const Maze *maze, uint16_t tile, Direction direction,
+                            uint16_t *destination)
+{
+    int x = tile % maze->width;
+    int y = tile / maze->width;
+    switch (direction)
+    {
+    case DIR_UP:
+        y--;
+        break;
+    case DIR_DOWN:
+        y++;
+        break;
+    case DIR_LEFT:
+        x--;
+        break;
+    case DIR_RIGHT:
+        x++;
+        break;
+    default:
+        return 0;
+    }
+
+    if (x < 0 || x >= maze->width || y < 0 || y >= maze->height)
+        return 0;
+
+    uint16_t next = tile_index(maze, (uint8_t)x, (uint8_t)y);
+    if (maze->is_wall[next])
+        return 0;
+    *destination = next;
+    return 1;
 }
 
 int legal_moves(const Maze *maze, const State *st, int agent, Direction out_moves[4])
@@ -240,23 +308,7 @@ int legal_moves(const Maze *maze, const State *st, int agent, Direction out_move
     Direction reverse = DIR_NONE;
     if (agent != 0)
     {
-        switch ((Direction)st->ghost_dir[agent - 1])
-        {
-        case DIR_UP:
-            reverse = DIR_DOWN;
-            break;
-        case DIR_DOWN:
-            reverse = DIR_UP;
-            break;
-        case DIR_LEFT:
-            reverse = DIR_RIGHT;
-            break;
-        case DIR_RIGHT:
-            reverse = DIR_LEFT;
-            break;
-        case DIR_NONE:
-            break;
-        }
+        reverse = reverse_direction((Direction)st->ghost_dir[agent - 1]);
     }
 
     int x = tile % maze->width;
@@ -296,10 +348,52 @@ int legal_moves(const Maze *maze, const State *st, int agent, Direction out_move
     return n_moves;
 }
 
-void apply_move(const Maze *maze, State *st, int agent, Direction dir)
+int legal_moves_with_distances(const Maze *maze, const State *st, int agent,
+                               const DistanceMatrix *dm,
+                               Direction out_moves[4])
+{
+    int n_moves = legal_moves(maze, st, agent, out_moves);
+    if (agent == 0 || n_moves == 0 || !dm || !dm->dist ||
+        dm->n_tiles != maze->n_tiles || st->pac_pos >= dm->n_tiles)
+    {
+        return n_moves;
+    }
+
+    int ghost = agent - 1;
+    Direction reverse =
+        reverse_direction((Direction)st->ghost_dir[ghost]);
+    if (reverse == DIR_NONE)
+        return n_moves;
+    for (int i = 0; i < n_moves; i++)
+    {
+        if (out_moves[i] == reverse)
+            return n_moves;
+    }
+
+    uint16_t tile = st->ghost_pos[ghost];
+    uint16_t destination;
+    if (!move_destination(maze, tile, reverse, &destination))
+        return n_moves;
+    for (int i = 0; i < st->n_ghosts; i++)
+    {
+        if (i != ghost && st->ghost_pos[i] == destination)
+            return n_moves;
+    }
+
+    uint16_t current_distance = bfs_distance(dm, tile, st->pac_pos);
+    uint16_t reverse_distance = bfs_distance(dm, destination, st->pac_pos);
+    if (reverse_distance < current_distance)
+        out_moves[n_moves++] = reverse;
+    return n_moves;
+}
+
+static void apply_move_internal(const Maze *maze, State *st, int agent,
+                                Direction dir, const DistanceMatrix *dm)
 {
     Direction legal[4];
-    int n_legal = legal_moves(maze, st, agent, legal);
+    int n_legal = dm
+                      ? legal_moves_with_distances(maze, st, agent, dm, legal)
+                      : legal_moves(maze, st, agent, legal);
     int is_legal = 0;
     for (int i = 0; i < n_legal; i++)
     {
@@ -327,31 +421,24 @@ void apply_move(const Maze *maze, State *st, int agent, Direction dir)
         last_dir = &st->ghost_dir[agent - 1];
     }
 
-    uint16_t destination = *position;
-    switch (dir)
-    {
-    case DIR_UP:
-        destination = (uint16_t)(destination - maze->width);
-        break;
-    case DIR_DOWN:
-        destination = (uint16_t)(destination + maze->width);
-        break;
-    case DIR_LEFT:
-        destination--;
-        break;
-    case DIR_RIGHT:
-        destination++;
-        break;
-    default:
+    uint16_t destination;
+    if (!move_destination(maze, *position, dir, &destination))
         return;
-    }
 
     if (agent != 0)
     {
         for (int i = 0; i < st->n_ghosts; i++)
         {
             if (i != agent - 1 && st->ghost_pos[i] == destination)
+            {
+                if (i < agent - 1 &&
+                    reverse_direction((Direction)st->ghost_dir[i]) == dir)
+                {
+                    st->ghost_dir[agent - 1] =
+                        (uint8_t)reverse_direction(dir);
+                }
                 return;
+            }
         }
     }
 
@@ -367,5 +454,25 @@ void apply_move(const Maze *maze, State *st, int agent, Direction dir)
                 st->pellets_remaining--;
             st->score += 1;
         }
+        if (st->power_pellets[*position])
+        {
+            st->power_pellets[*position] = 0;
+            if (st->pellets_remaining > 0)
+                st->pellets_remaining--;
+            st->score += 1;
+            for (int ghost = 0; ghost < st->n_ghosts; ghost++)
+                st->ghost_scared[ghost] = POWER_PELLET_SCARED_TICKS;
+        }
     }
+}
+
+void apply_move(const Maze *maze, State *st, int agent, Direction dir)
+{
+    apply_move_internal(maze, st, agent, dir, NULL);
+}
+
+void apply_move_with_distances(const Maze *maze, State *st, int agent,
+                               Direction dir, const DistanceMatrix *dm)
+{
+    apply_move_internal(maze, st, agent, dir, dm);
 }

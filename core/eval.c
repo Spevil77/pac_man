@@ -4,12 +4,12 @@
 EvalWeights eval_default_weights(void)
 {
     EvalWeights w;
-    w.w_ghost_proximity = 0.2f;
+    w.w_ghost_proximity = 0.4f;
     w.w_pac_food_distance = -0.1f;
     w.w_pac_reachable_count = -2.2f;
-    w.w_scared_ticks = 1.5f;
+    w.w_scared_ticks = 2.0f;
     w.w_pellets_remaining = -5.0f;
-    w.w_flanking = 2.0f;
+    w.w_flanking = 0.4f;
     return w;
 }
 
@@ -31,6 +31,9 @@ float evaluate(const State *st, const Maze *maze, const DistanceMatrix *dm,
     int reachable_ghosts = 0;
     for (int i = 0; i < st->n_ghosts; i++)
     {
+        scared_ticks += st->ghost_scared[i];
+        if (st->ghost_scared[i] > 0)
+            continue;
         if (st->ghost_pos[i] == st->pac_pos)
             return -100000.0f;
 
@@ -44,9 +47,8 @@ float evaluate(const State *st, const Maze *maze, const DistanceMatrix *dm,
         }
         if (distance < nearest_ghost_dist)
             nearest_ghost_dist = distance;
-        if (distance <= 3 && st->ghost_scared[i] == 0)
+        if (distance <= 3)
             nearby_ghosts++;
-        scared_ticks += st->ghost_scared[i];
     }
     if (nearest_ghost_dist != UINT16_MAX)
         score += weights->w_ghost_proximity * nearest_ghost_dist;

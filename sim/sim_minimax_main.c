@@ -6,9 +6,9 @@
 #include <stdlib.h>
 #include <time.h>
 
-/* Minimax Pac-Man vs greedy ghosts.
- * Run from sim/: ../build/sim_minimax <n_games> <pac_depth> <seed>
- * [randomize_ties] [threads] */
+/* Pac-Man minimax contre des fantômes gloutons.
+ * Depuis sim/ : ../build/sim_minimax <n_games> <pac_depth> <seed>
+ * [randomize_ties] [threads]. */
 int main(int argc, char *argv[])
 {
     srand((unsigned)time(NULL));

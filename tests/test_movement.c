@@ -69,14 +69,69 @@ int main(void)
     overlap.n_ghosts = 2;
     overlap.ghost_pos[0] = 3;
     overlap.ghost_pos[1] = 5;
+    overlap.ghost_dir[0] = DIR_RIGHT;
     apply_move(&maze, &overlap, 1, DIR_RIGHT);
     assert(overlap.ghost_pos[0] == 4);
     apply_move(&maze, &overlap, 2, DIR_LEFT);
     assert(overlap.ghost_pos[1] == 5);
+    assert(overlap.ghost_dir[1] == DIR_RIGHT);
+    n_moves = legal_moves(&maze, &overlap, 2, moves);
+    for (int i = 0; i < n_moves; i++)
+        assert(moves[i] != DIR_LEFT);
     apply_move(&maze, &overlap, 1, DIR_DOWN);
     assert(overlap.ghost_pos[0] == 7);
     apply_move(&maze, &overlap, 2, DIR_LEFT);
-    assert(overlap.ghost_pos[1] == 4);
+    assert(overlap.ghost_pos[1] == 5);
+
+    int corridor_walls[5] = {0};
+    Maze corridor = {
+        .width = 5,
+        .height = 1,
+        .is_wall = corridor_walls,
+        .n_tiles = 5};
+    State head_on = {0};
+    head_on.n_ghosts = 2;
+    head_on.ghost_pos[0] = 1;
+    head_on.ghost_pos[1] = 3;
+    apply_move(&corridor, &head_on, 1, DIR_RIGHT);
+    apply_move(&corridor, &head_on, 2, DIR_LEFT);
+    assert(head_on.ghost_pos[0] == 2);
+    assert(head_on.ghost_pos[1] == 3);
+    assert(head_on.ghost_dir[1] == DIR_RIGHT);
+    n_moves = legal_moves(&corridor, &head_on, 2, moves);
+    assert(n_moves == 1 && moves[0] == DIR_RIGHT);
+    apply_move(&corridor, &head_on, 2, DIR_RIGHT);
+    assert(head_on.ghost_pos[1] == 4);
+
+    DistanceMatrix corridor_distances = {0};
+    assert(bfs_build_distance_matrix(&corridor, &corridor_distances));
+    State pursuing = {0};
+    pursuing.pac_pos = 1;
+    pursuing.n_ghosts = 1;
+    pursuing.ghost_pos[0] = 3;
+    pursuing.ghost_dir[0] = DIR_RIGHT;
+    pursuing.pellets[4] = 1;
+    pursuing.pellets_remaining = 1;
+    n_moves = legal_moves_with_distances(
+        &corridor, &pursuing, 1, &corridor_distances, moves);
+    assert(n_moves == 2);
+    assert(moves[1] == DIR_LEFT);
+    State moving_away = pursuing;
+    moving_away.pac_pos = 4;
+    n_moves = legal_moves_with_distances(
+        &corridor, &moving_away, 1, &corridor_distances, moves);
+    assert(n_moves == 1 && moves[0] == DIR_RIGHT);
+    EvalWeights pursuit_weights = eval_default_weights();
+    SearchStats pursuit_stats = {0};
+    Direction pursuit_move = DIR_NONE;
+    minimax_decide_for_agent(pursuing, &corridor, &corridor_distances,
+                             &pursuit_weights, 1, 1, &pursuit_stats,
+                             &pursuit_move);
+    assert(pursuit_move == DIR_LEFT);
+    apply_move_with_distances(&corridor, &pursuing, 1, pursuit_move,
+                              &corridor_distances);
+    assert(pursuing.ghost_pos[0] == 2);
+    bfs_free_distance_matrix(&corridor_distances);
 
     SearchStats stats = {0};
     EvalWeights weights = {0};

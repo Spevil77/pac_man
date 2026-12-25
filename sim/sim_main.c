@@ -7,8 +7,8 @@
 #include <stdlib.h>
 #include <time.h>
 
-/* Greedy Pac-Man vs minimax ghosts.
- * Run from sim/: ../build/sim <n_games> <ghost_depth> <seed> [epsilon] [threads] */
+/* Pac-Man glouton contre des fantômes minimax.
+ * Depuis sim/ : ../build/sim <n_games> <ghost_depth> <seed> [epsilon] [threads]. */
 int main(int argc, char *argv[])
 {
     srand((unsigned)time(NULL));

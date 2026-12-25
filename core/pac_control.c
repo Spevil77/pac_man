@@ -57,7 +57,7 @@ static Direction greedy_move(const State *st, const Maze *maze, const DistanceMa
 
         uint32_t nearest = UINT16_MAX;
         for (uint16_t tile = 0; tile < maze->n_tiles; tile++) {
-            if (!st->pellets[tile]) continue;
+            if (!st->pellets[tile] && !st->power_pellets[tile]) continue;
             uint16_t d = bfs_distance(dm, succ.pac_pos, tile);
             if (d < nearest) nearest = d;
         }

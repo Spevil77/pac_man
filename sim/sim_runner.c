@@ -12,8 +12,6 @@
 #include <windows.h>
 #endif
 
-#define SIM_LOGIC_TICK_MS 200u
-#define SIM_GHOST_UNLOCK_INTERVAL_MS 3000u
 #define SIM_MAX_TICKS 10000
 
 typedef struct
@@ -82,11 +80,7 @@ static void reset_state(State *st, const Maze *maze)
     st->n_ghosts = maze->n_ghost_spawns;
     for (uint8_t ghost = 0; ghost < st->n_ghosts; ghost++)
         st->ghost_pos[ghost] = maze->ghost_spawn[ghost];
-    for (uint16_t tile = 0; tile < maze->n_tiles; tile++)
-    {
-        st->pellets[tile] = maze->has_pellet[tile];
-        st->pellets_remaining += maze->has_pellet[tile] != 0;
-    }
+    game_rules_reset(st, maze);
 }
 
 static Direction choose_greedy_pac_move(const State *st, const Maze *maze,
@@ -126,7 +120,7 @@ static Direction greedy_ghost_move(const State *st, const Maze *maze,
                                    int *randomized)
 {
     Direction moves[4];
-    int n_moves = legal_moves(maze, st, agent, moves);
+    int n_moves = legal_moves_with_distances(maze, st, agent, dm, moves);
     Direction best_moves[4];
     int n_best = 0;
     uint16_t best_distance = UINT16_MAX;
@@ -135,7 +129,7 @@ static Direction greedy_ghost_move(const State *st, const Maze *maze,
     for (int i = 0; i < n_moves; i++)
     {
         State successor = *st;
-        apply_move(maze, &successor, agent, moves[i]);
+        apply_move_with_distances(maze, &successor, agent, moves[i], dm);
         uint16_t destination = successor.ghost_pos[agent - 1];
         if (destination == st->ghost_pos[agent - 1])
             continue;
@@ -196,6 +190,7 @@ static GameResult run_game(const Maze *maze, const DistanceMatrix *dm,
     while (!st.pac_dead && st.pellets_remaining > 0 &&
            tick < SIM_MAX_TICKS)
     {
+        update_ghost_wait(&st);
         State before = st;
         int randomized = 0;
         Direction pac_dir;
@@ -210,24 +205,17 @@ static GameResult run_game(const Maze *maze, const DistanceMatrix *dm,
         {
             SearchStats pac_stats = {0};
             pac_stats.use_alpha_beta = 1;
-            minimax_decide_with_ghost_unlocks(
-                st, maze, dm, weights, config->pac_depth,
-                (uint32_t)tick + 1,
-                SIM_LOGIC_TICK_MS, SIM_GHOST_UNLOCK_INTERVAL_MS,
-                &pac_stats, &pac_dir);
+            minimax_decide(st, maze, dm, weights, config->pac_depth,
+                           &pac_stats, &pac_dir);
         }
         apply_move(maze, &st, 0, pac_dir);
-        if (check_lose(&st, &before) || st.pellets_remaining == 0)
+        if (check_lose(&st, &before, maze) || st.pellets_remaining == 0)
             break;
 
         for (int agent = 1; agent <= st.n_ghosts; agent++)
         {
-            uint32_t elapsed_ms = ((uint32_t)tick + 1) * SIM_LOGIC_TICK_MS;
-            if (elapsed_ms <
-                (uint32_t)agent * SIM_GHOST_UNLOCK_INTERVAL_MS)
-            {
-                break;
-            }
+            if (st.ghost_wait_ticks[agent - 1] > 0)
+                continue;
 
             Direction ghost_dir = DIR_NONE;
             if (config->ghost_mode == SIM_GHOST_MINIMAX)
@@ -244,10 +232,11 @@ static GameResult run_game(const Maze *maze, const DistanceMatrix *dm,
                     &rng, &randomized_tie);
                 result.randomized_ghost_moves += randomized_tie;
             }
-            apply_move(maze, &st, agent, ghost_dir);
+            apply_move_with_distances(maze, &st, agent, ghost_dir, dm);
         }
-        if (check_lose(&st, &before))
+        if (check_lose(&st, &before, maze))
             break;
+        update_scared(&st);
         tick++;
     }
 

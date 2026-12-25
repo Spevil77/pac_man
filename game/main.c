@@ -9,15 +9,15 @@
 #include "../core/game_rules.h"
 #include <stdio.h>
 #include <string.h>
+#include <windows.h>
 #include <SDL2/SDL.h>
 
-/* Build with `make game`, then run from `game/`: `../build/game [human|minimax] [depth]`
- * Decouples logic ticks from render frames per Phase 0 -- the game runs one
- * logic step every LOGIC_TICK_MS and renders every frame in between. */
+/* Compiler avec `make game`, puis lancer depuis `game/` :
+ * `../build/game [human|minimax] [depth]`.
+ * Les ticks logiques sont indépendants des images rendues : le jeu exécute
+ * une étape toutes les LOGIC_TICK_MS et dessine une image entre chaque étape. */
 #define LOGIC_TICK_MS 200
 #define PAC_TURN_BUFFER_MS (2 * LOGIC_TICK_MS)
-#define GHOST_UNLOCK_INTERVAL_MS 3000u
-
 static void reset_game(State *st, const Maze *maze)
 {
     memset(st, 0, sizeof *st);
@@ -25,11 +25,33 @@ static void reset_game(State *st, const Maze *maze)
     st->n_ghosts = maze->n_ghost_spawns;
     memcpy(st->ghost_pos, maze->ghost_spawn,
            st->n_ghosts * sizeof st->ghost_pos[0]);
-    for (uint16_t tile = 0; tile < maze->n_tiles; tile++)
+    game_rules_reset(st, maze);
+}
+
+static int load_maze(Maze *maze)
+{
+    char exe_dir[MAX_PATH];
+    char exe_asset_path[MAX_PATH + 32];
+
+    if (maze_load_from_file(maze, "assets/maze.txt"))
+        return 1;
+    if (maze_load_from_file(maze, "../assets/maze.txt"))
+        return 1;
+
+    DWORD length = GetModuleFileNameA(NULL, exe_dir, MAX_PATH);
+    if (length > 0 && length < MAX_PATH)
     {
-        st->pellets[tile] = maze->has_pellet[tile];
-        st->pellets_remaining += maze->has_pellet[tile] != 0;
+        char *separator = strrchr(exe_dir, '\\');
+        if (separator)
+        {
+            *separator = '\0';
+            snprintf(exe_asset_path, sizeof exe_asset_path,
+                     "%s\\assets\\maze.txt", exe_dir);
+            if (maze_load_from_file(maze, exe_asset_path))
+                return 1;
+        }
     }
+    return 0;
 }
 
 int main(int argc, char *argv[])
@@ -41,7 +63,7 @@ int main(int argc, char *argv[])
         cfg.minimax_depth = atoi(argv[2]);
 
     Maze maze = {0};
-    if (!maze_load_from_file(&maze, "../assets/maze.txt"))
+    if (!load_maze(&maze))
         return 1;
 
     DistanceMatrix dm = {0};
@@ -65,10 +87,9 @@ int main(int argc, char *argv[])
 
     int quit = 0;
     int game_over = 0;
-    int print_tree_this_tick = 1;
+    int game_won = 0;
     PacTurnBuffer pac_turn = {0};
     Uint32 last_tick = SDL_GetTicks();
-    Uint32 game_started_at = last_tick;
 
     while (!quit)
     {
@@ -78,7 +99,7 @@ int main(int argc, char *argv[])
         if (quit)
             break;
 
-        if (game_over)
+        if (game_over || game_won)
         {
             if (key_pressed)
             {
@@ -86,8 +107,8 @@ int main(int argc, char *argv[])
                 memset(&pac_turn, 0, sizeof pac_turn);
                 cfg.human_input = DIR_NONE;
                 game_over = 0;
+                game_won = 0;
                 last_tick = SDL_GetTicks();
-                game_started_at = last_tick;
             }
         }
         else if (cfg.mode == CONTROL_HUMAN && new_input != DIR_NONE)
@@ -96,9 +117,11 @@ int main(int argc, char *argv[])
             pac_turn_buffer_input(&pac_turn, &maze, &st, cfg.human_input, SDL_GetTicks());
         }
 
-        if (!game_over && SDL_GetTicks() - last_tick >= LOGIC_TICK_MS)
+        if (!game_over && !game_won &&
+            SDL_GetTicks() - last_tick >= LOGIC_TICK_MS)
         {
             last_tick = SDL_GetTicks();
+            update_ghost_wait(&st);
             State before = st;
 
             if (cfg.mode == CONTROL_HUMAN)
@@ -113,13 +136,9 @@ int main(int argc, char *argv[])
             {
                 SearchStats pac_stats = {0};
                 pac_stats.use_alpha_beta = 1;
-                uint32_t current_tick =
-                    (last_tick - game_started_at) / LOGIC_TICK_MS;
                 Direction pac_dir = DIR_NONE;
-                minimax_decide_with_ghost_unlocks(
-                    st, &maze, &dm, &weights, cfg.minimax_depth,
-                    current_tick, LOGIC_TICK_MS, GHOST_UNLOCK_INTERVAL_MS,
-                    &pac_stats, &pac_dir);
+                minimax_decide(st, &maze, &dm, &weights, cfg.minimax_depth,
+                               &pac_stats, &pac_dir);
                 apply_move(&maze, &st, 0, pac_dir);
             }
             else
@@ -128,34 +147,31 @@ int main(int argc, char *argv[])
                 apply_move(&maze, &st, 0, pac_dir);
             }
 
-            if (check_lose(&st, &before))
+            if (check_lose(&st, &before, &maze))
             {
                 game_over = 1;
             }
             else if (check_win(&st, &maze))
             {
-                quit = 1;
+                game_won = 1;
             }
             else
             {
-                Uint32 elapsed = last_tick - game_started_at;
                 for (int g = 1; g <= st.n_ghosts; g++)
                 {
-                    if (elapsed < (Uint32)g * GHOST_UNLOCK_INTERVAL_MS)
-                        break;
+                    if (st.ghost_wait_ticks[g - 1] > 0)
+                        continue;
 
-                    if (print_tree_this_tick)
-                        printf("Minimax search trees for first game tick (depth 1):\n");
                     Direction ghost_dir = DIR_NONE;
-                    ghost_stats.print_tree = print_tree_this_tick;
                     minimax_decide_for_agent(st, &maze, &dm, &weights, g,
-                                             print_tree_this_tick ? 1 : cfg.minimax_depth,
-                                             &ghost_stats, &ghost_dir);
-                    apply_move(&maze, &st, g, ghost_dir);
-                    print_tree_this_tick = 0;
+                                             cfg.minimax_depth, &ghost_stats,
+                                             &ghost_dir);
+                    apply_move_with_distances(&maze, &st, g, ghost_dir, &dm);
                 }
-                if (check_lose(&st, &before))
+                if (check_lose(&st, &before, &maze))
                     game_over = 1;
+                if (!game_over)
+                    update_scared(&st);
             }
         }
 
@@ -163,6 +179,8 @@ int main(int argc, char *argv[])
             break;
         if (game_over)
             render_game_over(ctx);
+        else if (game_won)
+            render_game_won(ctx, st.score);
         else
             render_frame(ctx, &maze, &st);
         SDL_Delay(16);

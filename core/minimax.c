@@ -8,18 +8,10 @@
 #include <stdio.h>
 #include <stddef.h>
 
-/* Keep each root ghost's assigned role stronger than the shared evaluation. */
+/* Le rôle attribué à chaque fantôme racine doit peser davantage que
+ * l'évaluation commune. */
 #define GHOST_ROLE_BIAS 8.0f
 #define PAC_WIN_SCORE 100000.0f
-
-typedef struct
-{
-    int enabled;
-    int root_depth;
-    uint32_t current_tick;
-    uint32_t logic_tick_ms;
-    uint32_t ghost_unlock_interval_ms;
-} MinimaxSchedule;
 
 static const char *direction_name(Direction direction)
 {
@@ -67,6 +59,8 @@ static int ghost_is_nearest(const State *st, const DistanceMatrix *dm, int agent
     uint16_t nearest_distance = UINT16_MAX;
     for (int i = 0; i < st->n_ghosts; i++)
     {
+        if (st->ghost_scared[i] > 0)
+            continue;
         uint16_t distance = bfs_distance(dm, st->pac_pos, st->ghost_pos[i]);
         if (distance < nearest_distance)
         {
@@ -82,6 +76,8 @@ static float ghost_role_adjustment(const State *st, const Maze *maze,
                                    int is_chaser)
 {
     uint16_t ghost_pos = st->ghost_pos[agent - 1];
+    if (st->ghost_scared[agent - 1] > 0)
+        return 0.0f;
     if (is_chaser)
     {
         uint16_t distance = bfs_distance(dm, ghost_pos, st->pac_pos);
@@ -93,6 +89,8 @@ static float ghost_role_adjustment(const State *st, const Maze *maze,
     for (int i = 0; i < st->n_ghosts; i++)
     {
         if (i == agent - 1)
+            continue;
+        if (st->ghost_scared[i] > 0)
             continue;
         uint16_t distance = bfs_distance(dm, st->pac_pos, st->ghost_pos[i]);
         if (distance < chaser_distance)
@@ -157,16 +155,25 @@ static float ghost_role_adjustment(const State *st, const Maze *maze,
                : GHOST_ROLE_BIAS * best_distance;
 }
 
+static int next_active_agent(const State *st, int agent)
+{
+    for (int candidate = agent + 1; candidate <= st->n_ghosts; candidate++)
+    {
+        if (st->ghost_wait_ticks[candidate - 1] == 0)
+            return candidate;
+    }
+    return 0;
+}
+
 static float minimax_impl(State st, const Maze *maze, const DistanceMatrix *dm,
                           const EvalWeights *weights, int agent, int depth,
                           float alpha, float beta, SearchStats *stats,
                           Direction *out_move, int level, Direction via_move,
-                          int controlled_agent, int controlled_is_chaser,
-                          MinimaxSchedule schedule)
+                          int controlled_agent, int controlled_is_chaser)
 {
     stats->nodes_expanded++;
 
-    check_lose(&st, &st);
+    check_lose(&st, &st, maze);
     if (st.pac_dead)
     {
         float value = evaluate(&st, maze, dm, weights);
@@ -198,7 +205,7 @@ static float minimax_impl(State st, const Maze *maze, const DistanceMatrix *dm,
 
     Direction moves[4];
     int original_order[4];
-    int n = legal_moves(maze, &st, agent, moves);
+    int n = legal_moves_with_distances(maze, &st, agent, dm, moves);
     if (n == 0)
     {
         float value = evaluate(&st, maze, dm, weights);
@@ -221,8 +228,8 @@ static float minimax_impl(State st, const Maze *maze, const DistanceMatrix *dm,
         for (int i = 0; i < n; i++)
         {
             State succ = st;
-            apply_move(maze, &succ, agent, moves[i]);
-            check_lose(&succ, &st);
+            apply_move_with_distances(maze, &succ, agent, moves[i], dm);
+            check_lose(&succ, &st, maze);
             move_scores[i] = evaluate(&succ, maze, dm, weights);
             if (!succ.pac_dead && controlled_agent > 0 &&
                 controlled_agent <= succ.n_ghosts)
@@ -256,30 +263,6 @@ static float minimax_impl(State st, const Maze *maze, const DistanceMatrix *dm,
     if (stats->print_tree)
         print_tree_node(&st, agent, depth, level, via_move, 0, 0.0f);
 
-    int active_ghosts = st.n_ghosts;
-    if (schedule.enabled)
-    {
-        uint64_t search_tick = (uint64_t)schedule.current_tick +
-                              (uint64_t)(schedule.root_depth - depth);
-        uint64_t elapsed_ms = search_tick * schedule.logic_tick_ms;
-        active_ghosts = 0;
-        while (active_ghosts < st.n_ghosts &&
-               elapsed_ms >=
-                   (uint64_t)(active_ghosts + 1) *
-                       schedule.ghost_unlock_interval_ms)
-        {
-            active_ghosts++;
-        }
-    }
-
-    int next_agent = agent + 1;
-    int next_depth = depth;
-    if (next_agent > active_ghosts)
-    {
-        next_agent = 0;
-        next_depth = depth - 1;
-    }
-
     Direction best_move = moves[0];
     int best_order = original_order[0];
 
@@ -289,12 +272,20 @@ static float minimax_impl(State st, const Maze *maze, const DistanceMatrix *dm,
         for (int i = 0; i < n; i++)
         {
             State succ = st;
-            apply_move(maze, &succ, agent, moves[i]);
-            check_lose(&succ, &st);
+            apply_move_with_distances(maze, &succ, agent, moves[i], dm);
+            check_lose(&succ, &st, maze);
+            int next_agent = next_active_agent(&succ, agent);
+            int next_depth = depth;
+            if (next_agent == 0)
+            {
+                next_depth--;
+                update_scared(&succ);
+                update_ghost_wait(&succ);
+            }
             float value = minimax_impl(succ, maze, dm, weights, next_agent,
                                        next_depth, alpha, beta, stats, NULL,
                                        level + 1, moves[i], controlled_agent,
-                                       controlled_is_chaser, schedule);
+                                       controlled_is_chaser);
             if (value > best ||
                 (value == best && original_order[i] < best_order))
             {
@@ -320,12 +311,20 @@ static float minimax_impl(State st, const Maze *maze, const DistanceMatrix *dm,
         for (int i = 0; i < n; i++)
         {
             State succ = st;
-            apply_move(maze, &succ, agent, moves[i]);
-            check_lose(&succ, &st);
+            apply_move_with_distances(maze, &succ, agent, moves[i], dm);
+            check_lose(&succ, &st, maze);
+            int next_agent = next_active_agent(&succ, agent);
+            int next_depth = depth;
+            if (next_agent == 0)
+            {
+                next_depth--;
+                update_scared(&succ);
+                update_ghost_wait(&succ);
+            }
             float value = minimax_impl(succ, maze, dm, weights, next_agent,
                                        next_depth, alpha, beta, stats, NULL,
                                        level + 1, moves[i], controlled_agent,
-                                       controlled_is_chaser, schedule);
+                                       controlled_is_chaser);
             if (value < best ||
                 (value == best && original_order[i] < best_order))
             {
@@ -352,29 +351,8 @@ float minimax_decide(State st, const Maze *maze, const DistanceMatrix *dm,
                      SearchStats *stats, Direction *out_move)
 {
     stats->nodes_expanded = 0;
-    MinimaxSchedule schedule = {0};
     return minimax_impl(st, maze, dm, weights, 0, depth, -FLT_MAX,
-                        FLT_MAX, stats, out_move, 0, DIR_NONE, 0, 0,
-                        schedule);
-}
-
-float minimax_decide_with_ghost_unlocks(
-    State st, const Maze *maze, const DistanceMatrix *dm,
-    const EvalWeights *weights, int depth, uint32_t current_tick,
-    uint32_t logic_tick_ms, uint32_t ghost_unlock_interval_ms,
-    SearchStats *stats, Direction *out_move)
-{
-    stats->nodes_expanded = 0;
-    MinimaxSchedule schedule = {
-        .enabled = 1,
-        .root_depth = depth,
-        .current_tick = current_tick,
-        .logic_tick_ms = logic_tick_ms,
-        .ghost_unlock_interval_ms = ghost_unlock_interval_ms,
-    };
-    return minimax_impl(st, maze, dm, weights, 0, depth, -FLT_MAX,
-                        FLT_MAX, stats, out_move, 0, DIR_NONE, 0, 0,
-                        schedule);
+                        FLT_MAX, stats, out_move, 0, DIR_NONE, 0, 0);
 }
 
 float minimax_decide_for_agent(State st, const Maze *maze, const DistanceMatrix *dm,
@@ -385,19 +363,17 @@ float minimax_decide_for_agent(State st, const Maze *maze, const DistanceMatrix 
     int controlled_is_chaser = agent > 0 &&
                                agent <= st.n_ghosts &&
                                ghost_is_nearest(&st, dm, agent);
-    MinimaxSchedule schedule = {0};
     return minimax_impl(st, maze, dm, weights, agent, depth, -FLT_MAX,
                         FLT_MAX, stats, out_move, 0, DIR_NONE, agent,
-                        controlled_is_chaser, schedule);
+                        controlled_is_chaser);
 }
 
 float minimax(State st, const Maze *maze, const DistanceMatrix *dm,
               const EvalWeights *weights, int agent, int depth,
               float alpha, float beta, SearchStats *stats, Direction *out_move)
 {
-    MinimaxSchedule schedule = {0};
     return minimax_impl(st, maze, dm, weights, agent, depth, alpha, beta,
                         stats, out_move, 0, DIR_NONE, agent,
                         agent > 0 && agent <= st.n_ghosts &&
-                            ghost_is_nearest(&st, dm, agent), schedule);
+                            ghost_is_nearest(&st, dm, agent));
 }

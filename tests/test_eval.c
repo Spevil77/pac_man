@@ -1,4 +1,5 @@
 #include "../core/eval.h"
+#include "../core/game_rules.h"
 #include "../core/minimax.h"
 #include "../core/pac_control.h"
 #include <stdio.h>
@@ -7,7 +8,10 @@ static int pellets_remaining(const State *st, const Maze *maze)
 {
     int count = 0;
     for (uint16_t tile = 0; tile < maze->n_tiles; tile++)
+    {
         count += st->pellets[tile] != 0;
+        count += st->power_pellets[tile] != 0;
+    }
     return count;
 }
 
@@ -109,6 +113,13 @@ int main(void)
         bfs_free_distance_matrix(&dm);
         return 1;
     }
+    collision.ghost_scared[0] = 1;
+    if (evaluate(&collision, &maze, &dm, &weights) == -100000.0f)
+    {
+        puts("FAIL: a scared ghost should not make a shared tile terminal");
+        bfs_free_distance_matrix(&dm);
+        return 1;
+    }
 
     State equal_ghost_distances = {0};
     equal_ghost_distances.pac_pos = 12;
@@ -146,11 +157,7 @@ int main(void)
     game.n_ghosts = game_maze.n_ghost_spawns;
     for (uint8_t ghost = 0; ghost < game.n_ghosts; ghost++)
         game.ghost_pos[ghost] = game_maze.ghost_spawn[ghost];
-    for (uint16_t tile = 0; tile < game_maze.n_tiles; tile++)
-    {
-        game.pellets[tile] = game_maze.has_pellet[tile];
-        game.pellets_remaining += game_maze.has_pellet[tile] != 0;
-    }
+    game_rules_reset(&game, &game_maze);
 
     PacControlConfig config = {
         .mode = CONTROL_MINIMAX,

@@ -4,15 +4,16 @@
 #include <stdint.h>
 #include "maze.h"
 
-/* Precomputed all-pairs tile distances and per-source BFS order. Tiles in
- * tiles_by_distance are ordered from nearest to farthest and let callers stop
- * at the first matching tile. Built once at level load. */
-typedef struct {
-    uint16_t *dist;               /* flat n_tiles * n_tiles array */
-    uint16_t *tiles_by_distance;  /* flat n_tiles * n_tiles array */
-    uint16_t *reachable_counts;   /* number of ordered tiles for each source */
+/* Distances pré-calculées entre toutes les cases et ordre BFS pour chaque
+ * source. Dans tiles_by_distance, les cases sont triées de la plus proche à
+ * la plus éloignée, ce qui permet de s'arrêter à la première correspondance.
+ * La matrice est construite une seule fois au chargement du niveau. */
+struct DistanceMatrix {
+    uint16_t *dist;               /* Tableau plat de n_tiles * n_tiles éléments. */
+    uint16_t *tiles_by_distance;  /* Tableau plat de n_tiles * n_tiles éléments. */
+    uint16_t *reachable_counts;   /* Nombre de cases accessibles depuis chaque source. */
     uint16_t  n_tiles;
-} DistanceMatrix;
+};
 
 int  bfs_build_distance_matrix(const Maze *maze, DistanceMatrix *out);
 void bfs_free_distance_matrix(DistanceMatrix *dm);
@@ -33,4 +34,4 @@ static inline uint16_t bfs_nearest_marked_distance(const DistanceMatrix *dm,
     return UINT16_MAX;
 }
 
-#endif /* BFS_H */
+#endif /* Fin de garde BFS_H. */

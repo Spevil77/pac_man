@@ -3,8 +3,9 @@
 
 #include "../core/state.h"
 
-/* Polls pending SDL events. Sets *out_dir to the newly pressed arrow direction,
- * *key_pressed if any key was pressed, and returns 1 if the user requested quit. */
+/* Récupère les événements SDL en attente. Écrit dans *out_dir la direction
+ * indiquée par la dernière flèche pressée, dans *key_pressed si une touche a
+ * été pressée, et renvoie 1 si l'utilisateur a demandé à quitter. */
 int poll_input(Direction *out_dir, int *key_pressed);
 
-#endif /* INPUT_H */
+#endif /* Fin de garde INPUT_H. */
