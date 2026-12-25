@@ -1,78 +1,84 @@
-#include "../core/state.h"
-#include "../core/maze.h"
 #include "../core/bfs.h"
 #include "../core/eval.h"
-#include "../core/pac_control.h"
-#include "../core/minimax.h"
+#include "../core/maze.h"
+#include "sim_runner.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
-/* No SDL anywhere in this file -- this is what makes 1000-game batches fast.
- * Build with `make sim`, then run from `sim/`: `../build/sim <n_games> <ghost_depth> <seed>`
- *
- * Per the conversation notes: Pac-Man uses CONTROL_GREEDY here, not
- * CONTROL_MINIMAX, so only the ghosts' search cost scales with depth.
- * Reserve a CONTROL_MINIMAX Pac-Man for a one-off report demo, not this loop. */
-
-typedef struct {
-    int games_played;
-    int pac_wins;
-    long total_score;
-} SimResult;
-
-static SimResult run_batch(const Maze *maze, const DistanceMatrix *dm,
-                            const EvalWeights *weights, int n_games,
-                            int ghost_depth, unsigned seed) {
-    SimResult result = {0};
-    srand(seed);
-
-    PacControlConfig pac_cfg = { .mode = CONTROL_GREEDY, .minimax_depth = 0, .human_input = DIR_NONE };
-    SearchStats ghost_stats = {0};
-    ghost_stats.use_alpha_beta = 1;
-
-    for (int g = 0; g < n_games; g++) {
-        State st = {0}; /* TODO: reset to maze's initial layout each game */
-
-        int tick = 0;
-        while (!st.pac_dead && tick < 10000 /* TODO: replace with "pellets remain" check */) {
-            Direction pac_dir = get_pac_move(&st, maze, dm, weights, &pac_cfg);
-            apply_move(maze, &st, 0, pac_dir);
-
-            for (int gh = 1; gh <= st.n_ghosts; gh++) {
-                Direction ghost_dir = DIR_NONE;
-                minimax_decide_for_agent(st, maze, dm, weights, gh, ghost_depth,
-                                         &ghost_stats, &ghost_dir);
-                apply_move(maze, &st, gh, ghost_dir);
-            }
-            tick++;
+/* Greedy Pac-Man vs minimax ghosts.
+ * Run from sim/: ../build/sim <n_games> <ghost_depth> <seed> [epsilon] [threads] */
+int main(int argc, char *argv[])
+{
+    srand((unsigned)time(NULL));
+    int n_games = argc > 1 ? atoi(argv[1]) : 1000;
+    int ghost_depth = argc > 2 ? atoi(argv[2]) : 3;
+    unsigned seed = argc > 3 ? (unsigned)atoi(argv[3])
+                             : (unsigned)(1 + rand() % 999);
+    double epsilon = (double)rand() / ((double)RAND_MAX + 1.0);
+    int threads = argc > 5 ? atoi(argv[5]) : 0;
+    if (argc > 4)
+    {
+        char *end = NULL;
+        errno = 0;
+        epsilon = strtod(argv[4], &end);
+        if (errno == ERANGE || end == argv[4] || *end != '\0' ||
+            !(epsilon >= 0.0 && epsilon <= 1.0))
+        {
+            fprintf(stderr, "epsilon must be a number from 0 to 1\n");
+            return 1;
         }
-
-        result.games_played++;
-        result.total_score += st.score;
-        if (!st.pac_dead) result.pac_wins++;
     }
-    return result;
-}
-
-int main(int argc, char *argv[]) {
-    int n_games    = argc > 1 ? atoi(argv[1]) : 1000;
-    int ghost_depth = argc > 2 ? atoi(argv[2]) : 2;
-    unsigned seed  = argc > 3 ? (unsigned)atoi(argv[3]) : 42;
+    if (argc > 6 || n_games <= 0 || ghost_depth <= 0 ||
+        threads < 0 || threads > SIM_MAX_THREADS)
+    {
+        fprintf(stderr,
+                "Usage: %s [n_games] [ghost_depth] [seed] "
+                "[epsilon 0..1] [threads]\n",
+                argv[0]);
+        return 1;
+    }
 
     Maze maze = {0};
-    if (!maze_load_from_file(&maze, "../assets/maze.txt")) return 1;
+    if (!maze_load_from_file(&maze, "../assets/maze.txt"))
+        return 1;
 
     DistanceMatrix dm = {0};
-    bfs_build_distance_matrix(&maze, &dm);
+    if (!bfs_build_distance_matrix(&maze, &dm))
+    {
+        maze_free(&maze);
+        return 1;
+    }
 
     EvalWeights weights = eval_default_weights();
+    SimConfig config = {
+        .n_games = n_games,
+        .pac_depth = 0,
+        .ghost_depth = ghost_depth,
+        .seed = seed,
+        .epsilon = epsilon,
+        .threads = threads,
+        .pac_mode = SIM_PAC_GREEDY,
+        .ghost_mode = SIM_GHOST_MINIMAX,
+        .randomize_ghost_ties = 0,
+    };
+    SimResult result;
+    if (!sim_run_batch(&maze, &dm, &weights, &config, &result))
+    {
+        bfs_free_distance_matrix(&dm);
+        maze_free(&maze);
+        return 1;
+    }
 
-    SimResult result = run_batch(&maze, &dm, &weights, n_games, ghost_depth, seed);
-
-    printf("games=%d depth=%d seed=%u win_rate=%.3f avg_score=%.1f\n",
+    printf("games=%d depth=%d seed=%u win_rate=%.3f avg_score=%.1f "
+           "epsilon=%.2f randomized_moves=%d threads=%d deaths=%d "
+           "timeouts=%d\n",
            result.games_played, ghost_depth, seed,
            (double)result.pac_wins / result.games_played,
-           (double)result.total_score / result.games_played);
+           (double)result.total_score / result.games_played,
+           epsilon, result.randomized_moves, result.threads_used,
+           result.pac_deaths, result.timeouts);
 
     bfs_free_distance_matrix(&dm);
     maze_free(&maze);

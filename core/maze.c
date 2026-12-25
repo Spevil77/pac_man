@@ -363,6 +363,8 @@ void apply_move(const Maze *maze, State *st, int agent, Direction dir)
         if (st->pellets[*position])
         {
             st->pellets[*position] = 0;
+            if (st->pellets_remaining > 0)
+                st->pellets_remaining--;
             st->score += 1;
         }
     }

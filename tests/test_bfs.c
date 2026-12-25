@@ -52,6 +52,15 @@ int main(void)
         assert(actual == checks[i].expected);
     }
 
+    int pellets[15] = {0};
+    pellets[1] = 1;
+    pellets[10] = 1;
+    assert(bfs_nearest_marked_distance(&dm, 0, pellets) == 1);
+    pellets[1] = 0;
+    pellets[10] = 0;
+    pellets[4] = 1;
+    assert(bfs_nearest_marked_distance(&dm, 0, pellets) == UINT16_MAX);
+
     bfs_free_distance_matrix(&dm);
     printf("BFS test passed\n");
     return 0;

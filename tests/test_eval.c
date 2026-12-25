@@ -30,6 +30,7 @@ int main(void)
     State before = {0};
     before.pac_pos = 12;
     before.pellets[13] = 1;
+    before.pellets_remaining = 1;
 
     State after = before;
     apply_move(&maze, &after, 0, DIR_RIGHT);
@@ -56,6 +57,8 @@ int main(void)
     threatened.pac_pos = 12;
     threatened.n_ghosts = 1;
     threatened.ghost_pos[0] = 13;
+    threatened.pellets[0] = 1;
+    threatened.pellets_remaining = 1;
     minimax_decide(threatened, &maze, &dm, &weights, 1, &stats, &move);
     if (move == DIR_RIGHT)
     {
@@ -69,6 +72,7 @@ int main(void)
     safe_pellet.n_ghosts = 1;
     safe_pellet.ghost_pos[0] = 14;
     safe_pellet.pellets[11] = 1;
+    safe_pellet.pellets_remaining = 1;
     minimax_decide(safe_pellet, &maze, &dm, &weights, 1, &stats, &move);
     if (move != DIR_LEFT)
     {
@@ -82,6 +86,7 @@ int main(void)
     near_ghost.n_ghosts = 1;
     near_ghost.ghost_pos[0] = 14;
     near_ghost.pellets[0] = 1;
+    near_ghost.pellets_remaining = 1;
     State far_from_ghost = near_ghost;
     far_from_ghost.pac_pos = 0;
 
@@ -105,6 +110,25 @@ int main(void)
         return 1;
     }
 
+    State equal_ghost_distances = {0};
+    equal_ghost_distances.pac_pos = 12;
+    equal_ghost_distances.n_ghosts = 2;
+    equal_ghost_distances.ghost_pos[0] = 10;
+    equal_ghost_distances.ghost_pos[1] = 14;
+    State unequal_ghost_distances = equal_ghost_distances;
+    unequal_ghost_distances.ghost_pos[0] = 13;
+    unequal_ghost_distances.ghost_pos[1] = 9;
+    EvalWeights flanking_weights = {0};
+    flanking_weights.w_flanking = weights.w_flanking;
+    if (flanking_weights.w_flanking <= 0.0f ||
+        evaluate(&equal_ghost_distances, &maze, &dm, &flanking_weights) <=
+            evaluate(&unequal_ghost_distances, &maze, &dm, &flanking_weights))
+    {
+        puts("FAIL: lower ghost-distance variance should improve evaluation");
+        bfs_free_distance_matrix(&dm);
+        return 1;
+    }
+
     bfs_free_distance_matrix(&dm);
 
     Maze game_maze = {0};
@@ -123,7 +147,10 @@ int main(void)
     for (uint8_t ghost = 0; ghost < game.n_ghosts; ghost++)
         game.ghost_pos[ghost] = game_maze.ghost_spawn[ghost];
     for (uint16_t tile = 0; tile < game_maze.n_tiles; tile++)
+    {
         game.pellets[tile] = game_maze.has_pellet[tile];
+        game.pellets_remaining += game_maze.has_pellet[tile] != 0;
+    }
 
     PacControlConfig config = {
         .mode = CONTROL_MINIMAX,

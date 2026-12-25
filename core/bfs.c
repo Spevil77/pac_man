@@ -58,6 +58,15 @@ int bfs_build_distance_matrix(const Maze *maze, DistanceMatrix *out)
     }
 
     size_t matrix_size = (size_t)maze->n_tiles * maze->n_tiles;
+    out->tiles_by_distance = malloc(matrix_size * sizeof *out->tiles_by_distance);
+    out->reachable_counts = calloc(maze->n_tiles, sizeof *out->reachable_counts);
+    if (!out->tiles_by_distance || !out->reachable_counts)
+    {
+        perror("bfs_build_distance_matrix: ordered tile allocation failed");
+        bfs_free_distance_matrix(out);
+        return 0;
+    }
+
     for (size_t i = 0; i < matrix_size; i++)
     {
         out->dist[i] = UINT16_MAX;
@@ -113,6 +122,11 @@ int bfs_build_distance_matrix(const Maze *maze, DistanceMatrix *out)
                         (uint16_t)(distance + 1);
                 }
             }
+
+            uint32_t offset = (uint32_t)src * maze->n_tiles;
+            out->reachable_counts[src] = (uint16_t)back;
+            for (size_t i = 0; i < back; i++)
+                out->tiles_by_distance[offset + i] = (uint16_t)queue[i];
         }
     }
 
@@ -131,5 +145,9 @@ void bfs_free_distance_matrix(DistanceMatrix *dm)
         free(dm->dist);
         dm->dist = NULL;
     }
+    free(dm->tiles_by_distance);
+    dm->tiles_by_distance = NULL;
+    free(dm->reachable_counts);
+    dm->reachable_counts = NULL;
     dm->n_tiles = 0;
 }

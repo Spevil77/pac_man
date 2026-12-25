@@ -26,6 +26,14 @@ float minimax_decide(State st, const Maze *maze, const DistanceMatrix *dm,
                       const EvalWeights *weights, int depth,
                       SearchStats *stats, Direction *out_move);
 
+/* Minimax Pac-Man search that mirrors the game's per-turn ghost unlocks.
+ * current_tick is the number of completed logic intervals at the root. */
+float minimax_decide_with_ghost_unlocks(
+    State st, const Maze *maze, const DistanceMatrix *dm,
+    const EvalWeights *weights, int depth, uint32_t current_tick,
+    uint32_t logic_tick_ms, uint32_t ghost_unlock_interval_ms,
+    SearchStats *stats, Direction *out_move);
+
 /* Same as minimax_decide(), but starts the search at the requested agent. */
 float minimax_decide_for_agent(State st, const Maze *maze, const DistanceMatrix *dm,
                                const EvalWeights *weights, int agent, int depth,

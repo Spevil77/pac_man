@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define MAX_GHOSTS 4
-#define MAX_MAZE_TILES 512
+#define MAX_MAZE_TILES 1024
 
 typedef enum {
     DIR_NONE = 0,
@@ -28,6 +28,7 @@ typedef struct {
     uint8_t  ghost_scared[MAX_GHOSTS];   /* ticks remaining scared, 0 = not scared */
 
     int      pellets[MAX_MAZE_TILES]; /* 1 = pellet present, 0 = empty */
+    uint16_t pellets_remaining;       /* kept in sync as Pac-Man collects pellets */
     int16_t  score;
 
     uint8_t  n_ghosts;                /* how many of ghost_pos[] are active (<= MAX_GHOSTS) */

@@ -84,9 +84,43 @@ int main(void)
     assert(bfs_build_distance_matrix(&maze, &distances));
     Direction ghost_move = DIR_NONE;
     st.pac_pos = 0;
+    st.pellets[8] = 1;
+    st.pellets_remaining = 1;
     minimax_decide_for_agent(st, &maze, &distances, &weights, 1, 1,
                              &stats, &ghost_move);
-    assert(ghost_move == DIR_RIGHT);
+    assert(ghost_move == DIR_LEFT);
+    st.pellets[8] = 0;
+    st.pellets_remaining = 0;
+
+    int role_walls[25] = {0};
+    Maze role_maze = {
+        .width = 5,
+        .height = 5,
+        .is_wall = role_walls,
+        .n_tiles = 25
+    };
+    DistanceMatrix role_distances = {0};
+    assert(bfs_build_distance_matrix(&role_maze, &role_distances));
+    State team = {0};
+    team.pac_pos = 12;
+    team.n_ghosts = 2;
+    team.ghost_pos[0] = 6;
+    team.ghost_pos[1] = 8;
+    team.pellets[0] = 1;
+    team.pellets_remaining = 1;
+    SearchStats team_stats = {0};
+    Direction chaser_move = DIR_NONE;
+    minimax_decide_for_agent(team, &role_maze, &role_distances, &weights, 1, 1,
+                             &team_stats, &chaser_move);
+    apply_move(&role_maze, &team, 1, chaser_move);
+    assert(bfs_distance(&role_distances, team.ghost_pos[0], team.pac_pos) <
+           bfs_distance(&role_distances, 6, team.pac_pos));
+
+    Direction flanker_move = DIR_NONE;
+    minimax_decide_for_agent(team, &role_maze, &role_distances, &weights, 2, 1,
+                             &team_stats, &flanker_move);
+    assert(flanker_move == DIR_DOWN);
+    bfs_free_distance_matrix(&role_distances);
 
     apply_move(&maze, &st, 0, DIR_RIGHT);
     apply_move(&maze, &st, 0, DIR_LEFT);
@@ -94,9 +128,11 @@ int main(void)
     assert(st.pac_pos == 0);
 
     st.pellets[3] = 1;
+    st.pellets_remaining = 1;
     apply_move(&maze, &st, 0, DIR_DOWN);
     assert(st.pac_pos == 3);
     assert(st.pellets[3] == 0);
+    assert(st.pellets_remaining == 0);
     assert(st.score == 1);
     bfs_free_distance_matrix(&distances);
     return 0;

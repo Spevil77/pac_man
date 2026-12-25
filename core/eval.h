@@ -14,7 +14,7 @@ typedef struct
     float w_pac_reachable_count; /* default -3.0 */
     float w_scared_ticks;        /* default +1.5 */
     float w_pellets_remaining;   /* default -2.0 */
-    float w_flanking;            /* bonus for ghosts spread around pac, see note below */
+    float w_flanking;            /* default +1.0; penalizes ghost-distance variance */
 } EvalWeights;
 
 EvalWeights eval_default_weights(void);
